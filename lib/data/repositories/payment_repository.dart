@@ -116,6 +116,87 @@ class PaymentRepository {
     }
   }
 
+  /// Permanently delete a collection/payment and update customer, customer_product,
+  /// and cycle totals accordingly.
+  Future<void> deletePayment(String paymentId) async {
+    try {
+      // Atomically delete and return the removed row to avoid double-reversals.
+      final deletedPayment = await _supabase
+          .from('payments')
+          .delete()
+          .eq('id', paymentId)
+          .select('id, customer_id, product_id, amount_paid, boxes_equivalent, is_approved, cycle_id')
+          .single();
+
+      final isApproved = deletedPayment['is_approved'] as bool? ?? true;
+      if (!isApproved) {
+        return;
+      }
+
+      final customerId = deletedPayment['customer_id'] as String;
+      final productId = deletedPayment['product_id'];
+      final amountPaid = (deletedPayment['amount_paid'] as num).toDouble();
+      final boxesCollected = (deletedPayment['boxes_equivalent'] as num?)?.toInt() ?? 0;
+      final cycleId = deletedPayment['cycle_id'] as int?;
+
+      // Reverse the payment effect on the customer's aggregate balance & boxes.
+      final customerResponse = await _supabase
+          .from('customers')
+          .select('balance_due, boxes_paid')
+          .eq('id', customerId)
+          .maybeSingle();
+
+      if (customerResponse != null) {
+        final currentBalanceDue = (customerResponse['balance_due'] as num).toDouble();
+        final rawBoxesPaid = customerResponse['boxes_paid'];
+        final currentBoxesPaid =
+            rawBoxesPaid is int ? rawBoxesPaid : int.tryParse(rawBoxesPaid.toString()) ?? 0;
+        final updatedBoxesPaid = currentBoxesPaid - boxesCollected;
+
+        await _supabase
+            .from('customers')
+            .update({
+              'balance_due': currentBalanceDue + amountPaid,
+              'boxes_paid': updatedBoxesPaid < 0 ? 0 : updatedBoxesPaid,
+            })
+            .eq('id', customerId);
+      }
+
+      // Reverse the payment effect on the specific customer_product for that cycle.
+      if (productId != null) {
+        var cpQuery = _supabase
+            .from('customer_products')
+            .select('id, balance_due, boxes_paid')
+            .eq('customer_id', customerId)
+            .eq('product_id', productId);
+
+        if (cycleId != null) {
+          cpQuery = cpQuery.eq('cycle_id', cycleId);
+        }
+
+        final cpResponse = await cpQuery.maybeSingle();
+        if (cpResponse != null) {
+          final cpId = cpResponse['id'] as String;
+          final cpBalanceDue = (cpResponse['balance_due'] as num).toDouble();
+          final cpRawBoxesPaid = cpResponse['boxes_paid'];
+          final cpBoxesPaid =
+              cpRawBoxesPaid is int ? cpRawBoxesPaid : int.tryParse(cpRawBoxesPaid.toString()) ?? 0;
+          final updatedCpBoxesPaid = cpBoxesPaid - boxesCollected;
+
+          await _supabase
+              .from('customer_products')
+              .update({
+                'balance_due': cpBalanceDue + amountPaid,
+                'boxes_paid': updatedCpBoxesPaid < 0 ? 0 : updatedCpBoxesPaid,
+              })
+              .eq('id', cpId);
+        }
+      }
+    } catch (e) {
+      throw Exception('Failed to delete payment: $e');
+    }
+  }
+
   Future<void> approvePayment(String paymentId) async {
     try {
       // Fetch the unapproved payment details
