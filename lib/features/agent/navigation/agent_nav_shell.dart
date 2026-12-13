@@ -43,6 +43,7 @@ class _AgentNavShellState extends ConsumerState<AgentNavShell> {
         break;
       case 1: // Lookup
         ref.invalidate(assignedCustomersProvider);
+        ref.invalidate(agentProductsProvider);
         break;
       case 2: // Ledger
         ref.invalidate(agentPaymentsProvider);

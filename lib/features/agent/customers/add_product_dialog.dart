@@ -20,6 +20,7 @@ class _AddProductToCustomerDialogState extends ConsumerState<AddProductToCustome
   int? _selectedProductId;
   bool _isLoading = false;
   Product? _selectedProduct;
+  String _typeFilter = 'all'; // 'all' | 'single' | 'double'
 
   @override
   Widget build(BuildContext context) {
@@ -78,9 +79,16 @@ class _AddProductToCustomerDialogState extends ConsumerState<AddProductToCustome
               return productsAsync.when(
                 data: (products) {
                   // Filter out products customer already has
-                  final availableProducts = products.where((p) => 
+                  final availableProducts = products.where((p) =>
                     !assignedProductIds.contains(p.id)
                   ).toList();
+                  final singleCount = availableProducts.where((p) => p.isSingle).length;
+                  final doubleCount = availableProducts.where((p) => p.isDouble).length;
+                  final filteredProducts = availableProducts.where((p) {
+                    if (_typeFilter == 'single') return p.isSingle;
+                    if (_typeFilter == 'double') return p.isDouble;
+                    return true;
+                  }).toList();
 
               if (availableProducts.isEmpty) {
                 return Container(
@@ -104,40 +112,105 @@ class _AddProductToCustomerDialogState extends ConsumerState<AddProductToCustome
                 );
               }
 
-              return Container(
-                decoration: BoxDecoration(
-                  color: AppTheme.agentInputFill,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: DropdownButtonFormField<int>(
-                  value: _selectedProductId,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.inventory_2_rounded, color: AppTheme.agentPrimaryColor, size: 20),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
-                    filled: true,
-                    fillColor: AppTheme.agentInputFill,
+              final effectiveSelectedId =
+                  filteredProducts.any((p) => p.id == _selectedProductId)
+                      ? _selectedProductId
+                      : null;
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      _buildTypeFilterChip('all', 'All (${availableProducts.length})'),
+                      const SizedBox(width: 6),
+                      _buildTypeFilterChip('single', 'Single ($singleCount)'),
+                      const SizedBox(width: 6),
+                      _buildTypeFilterChip('double', 'Double ($doubleCount)'),
+                    ],
                   ),
-                  hint: const Text('Select product'),
-                  items: availableProducts.map((product) {
-                    return DropdownMenuItem(
-                      value: product.id,
-                      child: Text(
-                        '${product.displayName} - GHC ${product.boxRate.toStringAsFixed(2)}/box',
-                        overflow: TextOverflow.ellipsis,
+                  const SizedBox(height: 10),
+                  if (filteredProducts.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppTheme.agentInputFill,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                    );
-                  }).toList(),
-                  onChanged: (value) {
-                    setState(() {
-                      _selectedProductId = value;
-                      _selectedProduct = availableProducts.firstWhere((p) => p.id == value);
-                    });
-                  },
-                ),
-                );
+                      child: Text(
+                        'No $_typeFilter products available to add.',
+                        style: TextStyle(color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+                      ),
+                    )
+                  else
+                    Container(
+                      decoration: BoxDecoration(
+                        color: AppTheme.agentInputFill,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: DropdownButtonFormField<int>(
+                        value: effectiveSelectedId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(
+                            Icons.inventory_2_rounded,
+                            color: AppTheme.agentPrimaryColor,
+                            size: 20,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                          filled: true,
+                          fillColor: AppTheme.agentInputFill,
+                        ),
+                        hint: const Text('Select product'),
+                        items: filteredProducts.map((product) {
+                          final typeLabel = product.isDouble ? 'DOUBLE' : 'SINGLE';
+                          return DropdownMenuItem(
+                            value: product.id,
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: product.isDouble
+                                        ? Colors.purple.shade100
+                                        : Colors.grey.shade200,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    typeLabel,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      color: product.isDouble
+                                          ? Colors.purple.shade800
+                                          : Colors.grey.shade700,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${product.displayName} - GHC ${product.boxRate.toStringAsFixed(2)}/box',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (value) {
+                          setState(() {
+                            _selectedProductId = value;
+                            _selectedProduct = filteredProducts.firstWhere((p) => p.id == value);
+                          });
+                        },
+                      ),
+                    ),
+                ],
+              );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (error, _) => Text('Error loading products: $error'),
@@ -157,6 +230,23 @@ class _AddProductToCustomerDialogState extends ConsumerState<AddProductToCustome
               ),
               child: Column(
                 children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'TYPE',
+                        style: TextStyle(color: Colors.grey.shade500, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1),
+                      ),
+                      Text(
+                        _selectedProduct!.isDouble ? 'DOUBLE' : 'SINGLE',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: _selectedProduct!.isDouble ? Colors.purple.shade700 : AppTheme.agentTextColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -251,6 +341,48 @@ class _AddProductToCustomerDialogState extends ConsumerState<AddProductToCustome
               : const Text('ADD PRODUCT', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1)),
         ),
       ],
+    );
+  }
+
+  Widget _buildTypeFilterChip(String filterKey, String label) {
+    final isSelected = _typeFilter == filterKey;
+    return Expanded(
+      child: InkWell(
+        onTap: () {
+          setState(() {
+            _typeFilter = filterKey;
+            if (_selectedProduct != null) {
+              final matches = filterKey == 'all' ||
+                  (filterKey == 'single' && _selectedProduct!.isSingle) ||
+                  (filterKey == 'double' && _selectedProduct!.isDouble);
+              if (!matches) {
+                _selectedProductId = null;
+                _selectedProduct = null;
+              }
+            }
+          });
+        },
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? (filterKey == 'double' ? Colors.purple.shade700 : AppTheme.agentPrimaryColor)
+                : AppTheme.agentInputFill,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: isSelected ? Colors.white : Colors.grey.shade700,
+            ),
+          ),
+        ),
+      ),
     );
   }
 

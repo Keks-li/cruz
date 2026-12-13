@@ -20,8 +20,11 @@ class Product {
     required this.totalPrice,
   });
 
-  bool get isSingle => type == 'single';
-  bool get isDouble => type == 'double';
+  bool get isSingle => type.trim().toLowerCase() == 'single';
+  bool get isDouble {
+    final normalized = type.trim().toLowerCase();
+    return normalized == 'double' || normalized == 'multiple';
+  }
 
   /// Returns user-friendly name, e.g. for single: 'CRZ 1', for double: 'Bronze Package (BP-01)'
   String get displayName {
